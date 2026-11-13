@@ -46,7 +46,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function apiError(type: string, message: string, status: number): Response {
   const requestId = `req_mock_${crypto.randomUUID().replaceAll("-", "")}`;
   return new Response(
-    JSON.stringify({ type: "error", error: { type, message }, request_id: requestId }),
+    JSON.stringify({
+      type: "error",
+      error: { type, message },
+      request_id: requestId,
+    }),
     {
       status,
       headers: {
@@ -83,9 +87,8 @@ function lastUserText(body: unknown): string {
       const c = m.content;
       if (typeof c === "string") return c;
       if (Array.isArray(c)) {
-        const texts = c.filter((b) =>
-          (b as { type?: string })?.type === "text"
-        ).map((b) => (b as { text?: string }).text ?? "");
+        const texts = c.filter((b) => (b as { type?: string })?.type === "text")
+          .map((b) => (b as { text?: string }).text ?? "");
         if (texts.length) return texts.join("\n");
       }
       return "";
@@ -94,7 +97,10 @@ function lastUserText(body: unknown): string {
   return "";
 }
 
-function sse(events: Array<[string, unknown]>, slow: boolean): ReadableStream<Uint8Array> {
+function sse(
+  events: Array<[string, unknown]>,
+  slow: boolean,
+): ReadableStream<Uint8Array> {
   let i = 0;
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
@@ -104,7 +110,9 @@ function sse(events: Array<[string, unknown]>, slow: boolean): ReadableStream<Ui
       }
       if (slow) await sleep(300);
       const [event, data] = events[i++];
-      controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+      controller.enqueue(
+        encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
+      );
     },
   });
 }
@@ -116,21 +124,29 @@ function streamEvents(text: string, slow: boolean): ReadableStream<Uint8Array> {
     ["message_start", {
       type: "message_start",
       message: {
-        id, type: "message", role: "assistant", content: [],
-        model: "claude-sonnet-5", stop_reason: null, stop_sequence: null,
+        id,
+        type: "message",
+        role: "assistant",
+        content: [],
+        model: "claude-sonnet-5",
+        stop_reason: null,
+        stop_sequence: null,
         usage: { input_tokens: 10, output_tokens: 1 },
       },
     }],
     ["content_block_start", {
-      type: "content_block_start", index: 0,
+      type: "content_block_start",
+      index: 0,
       content_block: { type: "text", text: "" },
     }],
     ["content_block_delta", {
-      type: "content_block_delta", index: 0,
+      type: "content_block_delta",
+      index: 0,
       delta: { type: "text_delta", text: text.slice(0, mid) },
     }],
     ["content_block_delta", {
-      type: "content_block_delta", index: 0,
+      type: "content_block_delta",
+      index: 0,
       delta: { type: "text_delta", text: text.slice(mid) },
     }],
     ["content_block_stop", { type: "content_block_stop", index: 0 }],
@@ -156,28 +172,53 @@ async function handler(request: Request): Promise<Response> {
     : await request.text();
   const headers: Record<string, string> = {};
   for (const [k, v] of request.headers) headers[k] = v;
-  recorded.push({ method: request.method, url: request.url, headers, body: rawBody });
+  recorded.push({
+    method: request.method,
+    url: request.url,
+    headers,
+    body: rawBody,
+  });
 
   if (url.pathname !== "/v1/messages") {
-    return apiError("not_found_error", `The requested resource could not be found: ${url.pathname}`, 404);
+    return apiError(
+      "not_found_error",
+      `The requested resource could not be found: ${url.pathname}`,
+      404,
+    );
   }
   if (request.method !== "POST") {
-    return apiError("invalid_request_error", `Method ${request.method} not allowed`, 405);
+    return apiError(
+      "invalid_request_error",
+      `Method ${request.method} not allowed`,
+      405,
+    );
   }
 
   const auth = request.headers.get("authorization") ?? "";
   if (!auth.startsWith("Bearer ") || auth === "Bearer ") {
-    return apiError("authentication_error", "No authentication credentials", 401);
+    return apiError(
+      "authentication_error",
+      "No authentication credentials",
+      401,
+    );
   }
   if (!request.headers.get("anthropic-version")) {
-    return apiError("invalid_request_error", "anthropic-version header is required", 400);
+    return apiError(
+      "invalid_request_error",
+      "anthropic-version header is required",
+      400,
+    );
   }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawBody);
   } catch {
-    return apiError("invalid_request_error", "Request body is not valid JSON", 400);
+    return apiError(
+      "invalid_request_error",
+      "Request body is not valid JSON",
+      400,
+    );
   }
   const body = parsed as Record<string, unknown>;
 
@@ -195,7 +236,11 @@ async function handler(request: Request): Promise<Response> {
       500: "api_error",
       529: "overloaded_error",
     };
-    return apiError(typeByStatus[status] ?? "api_error", `mock forced status ${status}`, status);
+    return apiError(
+      typeByStatus[status] ?? "api_error",
+      `mock forced status ${status}`,
+      status,
+    );
   }
   if (directive === "mock:hang") {
     await new Promise<void>((resolve) => {
@@ -209,16 +254,23 @@ async function handler(request: Request): Promise<Response> {
     return apiError("invalid_request_error", "model: value is required", 400);
   }
   if (typeof body.max_tokens !== "number" || body.max_tokens < 0) {
-    return apiError("invalid_request_error", "max_tokens: value is required and must be a non-negative number", 400);
+    return apiError(
+      "invalid_request_error",
+      "max_tokens: value is required and must be a non-negative number",
+      400,
+    );
   }
   if (!Array.isArray(body.messages) || body.messages.length === 0) {
-    return apiError("invalid_request_error", "messages: value is required and must be a non-empty array", 400);
+    return apiError(
+      "invalid_request_error",
+      "messages: value is required and must be a non-empty array",
+      400,
+    );
   }
 
-  const isStream = body.stream === true || url.searchParams.get("stream") === "1";
-  const replyText = directive === "mock:echo"
-    ? rawBody
-    : "Hello from mock";
+  const isStream = body.stream === true ||
+    url.searchParams.get("stream") === "1";
+  const replyText = directive === "mock:echo" ? rawBody : "Hello from mock";
   const slow = directive.includes("mock:slow");
 
   if (isStream) {

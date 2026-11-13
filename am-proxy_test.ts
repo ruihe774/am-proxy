@@ -10,7 +10,7 @@
  *   or: deno task test
  */
 
-import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@^1";
+import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 
 // ---------------------------------------------------------------------------
 // Mock upstream (in-process; mirrors mock.ts)
@@ -31,8 +31,18 @@ function createMock() {
   function apiError(type: string, message: string, status: number): Response {
     const requestId = `req_mock_${crypto.randomUUID().replaceAll("-", "")}`;
     return new Response(
-      JSON.stringify({ type: "error", error: { type, message }, request_id: requestId }),
-      { status, headers: { "content-type": "application/json", "request-id": requestId } },
+      JSON.stringify({
+        type: "error",
+        error: { type, message },
+        request_id: requestId,
+      }),
+      {
+        status,
+        headers: {
+          "content-type": "application/json",
+          "request-id": requestId,
+        },
+      },
     );
   }
 
@@ -46,7 +56,9 @@ function createMock() {
         const c = m.content;
         if (typeof c === "string") return c;
         if (Array.isArray(c)) {
-          const texts = c.filter((b) => (b as { type?: string })?.type === "text")
+          const texts = c.filter((b) =>
+            (b as { type?: string })?.type === "text"
+          )
             .map((b) => (b as { text?: string }).text ?? "");
           if (texts.length) return texts.join("\n");
         }
@@ -60,76 +72,169 @@ function createMock() {
     const id = `msg_mock_${crypto.randomUUID().replaceAll("-", "")}`;
     const mid = Math.ceil(text.length / 2);
     const events: Array<[string, unknown]> = [
-      ["message_start", { type: "message_start", message: { id, type: "message", role: "assistant", content: [], model: "claude-sonnet-5", stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 } } }],
-      ["content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }],
-      ["content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: text.slice(0, mid) } }],
-      ["content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: text.slice(mid) } }],
+      ["message_start", {
+        type: "message_start",
+        message: {
+          id,
+          type: "message",
+          role: "assistant",
+          content: [],
+          model: "claude-sonnet-5",
+          stop_reason: null,
+          stop_sequence: null,
+          usage: { input_tokens: 10, output_tokens: 1 },
+        },
+      }],
+      ["content_block_start", {
+        type: "content_block_start",
+        index: 0,
+        content_block: { type: "text", text: "" },
+      }],
+      ["content_block_delta", {
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "text_delta", text: text.slice(0, mid) },
+      }],
+      ["content_block_delta", {
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "text_delta", text: text.slice(mid) },
+      }],
       ["content_block_stop", { type: "content_block_stop", index: 0 }],
-      ["message_delta", { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 5 } }],
+      ["message_delta", {
+        type: "message_delta",
+        delta: { stop_reason: "end_turn", stop_sequence: null },
+        usage: { output_tokens: 5 },
+      }],
       ["message_stop", { type: "message_stop" }],
     ];
     let i = 0;
     return new ReadableStream<Uint8Array>({
       async pull(controller) {
-        if (i >= events.length) { controller.close(); return; }
+        if (i >= events.length) {
+          controller.close();
+          return;
+        }
         if (slow) await sleep(300);
         const [event, data] = events[i++];
-        controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        controller.enqueue(
+          encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
+        );
       },
     });
   }
 
   async function handler(request: Request): Promise<Response> {
     const url = new URL(request.url);
-    const rawBody = request.method === "GET" || request.method === "HEAD" ? "" : await request.text();
+    const rawBody = request.method === "GET" || request.method === "HEAD"
+      ? ""
+      : await request.text();
     const headers: Record<string, string> = {};
     for (const [k, v] of request.headers) headers[k] = v;
-    recorded.push({ method: request.method, url: request.url, headers, body: rawBody });
+    recorded.push({
+      method: request.method,
+      url: request.url,
+      headers,
+      body: rawBody,
+    });
 
-    if (url.pathname !== "/v1/messages") return apiError("not_found_error", "not found", 404);
-    if (request.method !== "POST") return apiError("invalid_request_error", "method not allowed", 405);
+    if (url.pathname !== "/v1/messages") {
+      return apiError("not_found_error", "not found", 404);
+    }
+    if (request.method !== "POST") {
+      return apiError("invalid_request_error", "method not allowed", 405);
+    }
     const auth = request.headers.get("authorization") ?? "";
-    if (!auth.startsWith("Bearer ") || auth === "Bearer ") return apiError("authentication_error", "No authentication credentials", 401);
-    if (!request.headers.get("anthropic-version")) return apiError("invalid_request_error", "anthropic-version required", 400);
+    if (!auth.startsWith("Bearer ") || auth === "Bearer ") {
+      return apiError(
+        "authentication_error",
+        "No authentication credentials",
+        401,
+      );
+    }
+    if (!request.headers.get("anthropic-version")) {
+      return apiError(
+        "invalid_request_error",
+        "anthropic-version required",
+        400,
+      );
+    }
 
     let parsed: unknown;
-    try { parsed = JSON.parse(rawBody); } catch { return apiError("invalid_request_error", "invalid JSON", 400); }
+    try {
+      parsed = JSON.parse(rawBody);
+    } catch {
+      return apiError("invalid_request_error", "invalid JSON", 400);
+    }
     const body = parsed as Record<string, unknown>;
     const directive = lastUserText(body).trim();
 
     const statusMatch = directive.match(/^mock:status:(\d{3})$/);
     if (statusMatch) {
       const status = Number(statusMatch[1]);
-      const typeByStatus: Record<number, string> = { 400: "invalid_request_error", 401: "authentication_error", 403: "permission_error", 404: "not_found_error", 429: "rate_limit_error", 500: "api_error", 529: "overloaded_error" };
-      return apiError(typeByStatus[status] ?? "api_error", `mock forced status ${status}`, status);
+      const typeByStatus: Record<number, string> = {
+        400: "invalid_request_error",
+        401: "authentication_error",
+        403: "permission_error",
+        404: "not_found_error",
+        429: "rate_limit_error",
+        500: "api_error",
+        529: "overloaded_error",
+      };
+      return apiError(
+        typeByStatus[status] ?? "api_error",
+        `mock forced status ${status}`,
+        status,
+      );
     }
     if (directive === "mock:hang") {
-      await new Promise<void>((resolve) => request.signal.addEventListener("abort", () => resolve(), { once: true }));
+      await new Promise<void>((resolve) =>
+        request.signal.addEventListener("abort", () => resolve(), {
+          once: true,
+        })
+      );
       return new Response(null, { status: 204 });
     }
 
-    if (typeof body.model !== "string" || !body.model) return apiError("invalid_request_error", "model required", 400);
-    if (typeof body.max_tokens !== "number") return apiError("invalid_request_error", "max_tokens required", 400);
-    if (!Array.isArray(body.messages) || !body.messages.length) return apiError("invalid_request_error", "messages required", 400);
+    if (typeof body.model !== "string" || !body.model) {
+      return apiError("invalid_request_error", "model required", 400);
+    }
+    if (typeof body.max_tokens !== "number") {
+      return apiError("invalid_request_error", "max_tokens required", 400);
+    }
+    if (!Array.isArray(body.messages) || !body.messages.length) {
+      return apiError("invalid_request_error", "messages required", 400);
+    }
 
-    const isStream = body.stream === true || url.searchParams.get("stream") === "1";
+    const isStream = body.stream === true ||
+      url.searchParams.get("stream") === "1";
     const replyText = directive === "mock:echo" ? rawBody : "Hello from mock";
     const slow = directive.includes("mock:slow");
 
     if (isStream) {
       return new Response(sseStream(replyText, slow), {
         status: 200,
-        headers: { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" },
+        headers: {
+          "content-type": "text/event-stream",
+          "cache-control": "no-cache",
+          connection: "keep-alive",
+        },
       });
     }
-    return new Response(JSON.stringify({
-      id: `msg_mock_${crypto.randomUUID().replaceAll("-", "")}`,
-      type: "message", role: "assistant", model: "claude-sonnet-5",
-      content: [{ type: "text", text: replyText }],
-      stop_reason: "end_turn", stop_sequence: null,
-      usage: { input_tokens: 10, output_tokens: 5 },
-      _echo: body,
-    }), { status: 200, headers: { "content-type": "application/json" } });
+    return new Response(
+      JSON.stringify({
+        id: `msg_mock_${crypto.randomUUID().replaceAll("-", "")}`,
+        type: "message",
+        role: "assistant",
+        model: "claude-sonnet-5",
+        content: [{ type: "text", text: replyText }],
+        stop_reason: "end_turn",
+        stop_sequence: null,
+        usage: { input_tokens: 10, output_tokens: 5 },
+        _echo: body,
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
   }
 
   const server = Deno.serve({ hostname: "127.0.0.1", port: 0 }, handler);
@@ -220,25 +325,38 @@ class ProxyProcess {
     });
   }
 
-  async waitForLogs(pred: (r: LogRecord[]) => boolean, timeoutMs = 5000): Promise<void> {
+  async waitForLogs(
+    pred: (r: LogRecord[]) => boolean,
+    timeoutMs = 5000,
+  ): Promise<void> {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       if (pred(this.logRecords)) return;
       await new Promise((r) => setTimeout(r, 25));
     }
     throw new Error(
-      `timed out waiting for logs; got ${JSON.stringify(this.logRecords)} stderr=${this.stderrLines.join(" | ")}`,
+      `timed out waiting for logs; got ${
+        JSON.stringify(this.logRecords)
+      } stderr=${this.stderrLines.join(" | ")}`,
     );
   }
 
   async stop() {
-    try { this.child.kill("SIGTERM"); } catch { /* already dead */ }
+    try {
+      this.child.kill("SIGTERM");
+    } catch { /* already dead */ }
     try {
       await Promise.race([
         this.child.status,
-        new Promise((_, rej) => setTimeout(() => rej(new Error("kill timeout")), 3000)),
+        new Promise((_, rej) =>
+          setTimeout(() => rej(new Error("kill timeout")), 3000)
+        ),
       ]);
-    } catch { try { this.child.kill("SIGKILL"); } catch { /* ignore */ } }
+    } catch {
+      try {
+        this.child.kill("SIGKILL");
+      } catch { /* ignore */ }
+    }
   }
 }
 
@@ -271,7 +389,9 @@ interface Harness {
   stop: () => Promise<void>;
 }
 
-async function startHarness(overrides: Record<string, string> = {}): Promise<Harness> {
+async function startHarness(
+  overrides: Record<string, string> = {},
+): Promise<Harness> {
   const mock = createMock();
   const proxyPort = await freePort();
 
@@ -286,7 +406,11 @@ async function startHarness(overrides: Record<string, string> = {}): Promise<Har
 
   const child = new Deno.Command(Deno.execPath(), {
     args: [
-      "run", "--allow-net", "--allow-env", "--no-prompt", scriptPath,
+      "run",
+      "--allow-net",
+      "--allow-env",
+      "--no-prompt",
+      scriptPath,
     ],
     // clearEnv: parent env may export ANTHROPIC_* (e.g. under Claude Code),
     // which would otherwise leak into the child and defeat missing-var tests.
@@ -326,7 +450,7 @@ function messagesRequest(text: string, extra: Record<string, unknown> = {}) {
   };
 }
 
-async function postMessages(
+function postMessages(
   proxyUrl: string,
   body: unknown,
   headers: Record<string, string> = {},
@@ -358,8 +482,14 @@ Deno.test("forwards non-streaming request and replaces Authorization", async () 
 
     // Mock saw the proxy's token, not the client's.
     assertEquals(h.mock.recorded.length, 1);
-    assertEquals(h.mock.recorded[0].headers["authorization"], `Bearer ${PROXY_TOKEN}`);
-    assertEquals(JSON.parse(h.mock.recorded[0].body).messages[0].content, "hello");
+    assertEquals(
+      h.mock.recorded[0].headers["authorization"],
+      `Bearer ${PROXY_TOKEN}`,
+    );
+    assertEquals(
+      JSON.parse(h.mock.recorded[0].body).messages[0].content,
+      "hello",
+    );
 
     await h.proxy.waitForLogs((r) => r.some((x) => x.event === "response"));
     const reqLog = h.proxy.logRecords.find((x) => x.event === "request");
@@ -393,7 +523,10 @@ Deno.test("replaces x-api-key and redacts credentials in logs", async () => {
 
     const upstream = h.mock.recorded[0];
     assertEquals(upstream.headers["authorization"], `Bearer ${PROXY_TOKEN}`);
-    assert(!("x-api-key" in upstream.headers), "x-api-key must be stripped upstream");
+    assert(
+      !("x-api-key" in upstream.headers),
+      "x-api-key must be stripped upstream",
+    );
 
     await h.proxy.waitForLogs((r) => r.some((x) => x.event === "response"));
     const reqLog = h.proxy.logRecords.find((x) => x.event === "request")!;
@@ -402,7 +535,10 @@ Deno.test("replaces x-api-key and redacts credentials in logs", async () => {
     assertEquals(reqLog.upstream_headers?.["authorization"], ["<redacted>"]);
     // Raw secrets must not appear anywhere in the JSONL.
     for (const line of h.proxy.stdoutLines) {
-      assert(!line.includes("sk-ant-client-secret"), "client key leaked into logs");
+      assert(
+        !line.includes("sk-ant-client-secret"),
+        "client key leaked into logs",
+      );
       assert(!line.includes(PROXY_TOKEN), "proxy token leaked into logs");
     }
   } finally {
@@ -413,16 +549,24 @@ Deno.test("replaces x-api-key and redacts credentials in logs", async () => {
 Deno.test("streams SSE through unchanged and logs full body", async () => {
   const h = await startHarness();
   try {
-    const res = await postMessages(h.proxyUrl, messagesRequest("stream please", { stream: true }));
+    const res = await postMessages(
+      h.proxyUrl,
+      messagesRequest("stream please", { stream: true }),
+    );
     assertEquals(res.status, 200);
-    assertStringIncludes(res.headers.get("content-type") ?? "", "text/event-stream");
+    assertStringIncludes(
+      res.headers.get("content-type") ?? "",
+      "text/event-stream",
+    );
     const text = await res.text();
     assertStringIncludes(text, "event: message_start");
     assertStringIncludes(text, "event: content_block_delta");
     assertStringIncludes(text, "Hello fr");
     assertStringIncludes(text, "event: message_stop");
 
-    await h.proxy.waitForLogs((r) => r.some((x) => x.event === "response" && x.stream_end === "complete"));
+    await h.proxy.waitForLogs((r) =>
+      r.some((x) => x.event === "response" && x.stream_end === "complete")
+    );
     const resLog = h.proxy.logRecords.find((x) => x.event === "response")!;
     assertEquals(resLog.stream_end, "complete");
     assertStringIncludes(String(resLog.body), "message_stop");
@@ -435,7 +579,10 @@ Deno.test("streams SSE through unchanged and logs full body", async () => {
 Deno.test("passes through upstream error status and body", async () => {
   const h = await startHarness();
   try {
-    const res = await postMessages(h.proxyUrl, messagesRequest("mock:status:529"));
+    const res = await postMessages(
+      h.proxyUrl,
+      messagesRequest("mock:status:529"),
+    );
     assertEquals(res.status, 529);
     const json = await res.json();
     assertEquals(json.type, "error");
@@ -452,7 +599,9 @@ Deno.test("passes through upstream error status and body", async () => {
 
 Deno.test("returns 502 when upstream is unreachable", async () => {
   const deadPort = await freePort();
-  const h = await startHarness({ ANTHROPIC_BASE_URL: `http://127.0.0.1:${deadPort}` });
+  const h = await startHarness({
+    ANTHROPIC_BASE_URL: `http://127.0.0.1:${deadPort}`,
+  });
   try {
     const res = await postMessages(h.proxyUrl, messagesRequest("hello"));
     assertEquals(res.status, 502);
@@ -476,7 +625,10 @@ Deno.test("preserves query string and base-URL path prefix", async () => {
   try {
     const res = await fetch(`${h.proxyUrl}/v1/messages?beta=true&foo=bar`, {
       method: "POST",
-      headers: { "content-type": "application/json", "anthropic-version": "2023-06-01" },
+      headers: {
+        "content-type": "application/json",
+        "anthropic-version": "2023-06-01",
+      },
       body: JSON.stringify(messagesRequest("hello")),
     });
     // Mock only serves /v1/messages (no query dependence), so 200 proves the
@@ -504,16 +656,21 @@ Deno.test("base-URL path prefix is preserved", async () => {
     args: ["run", "--allow-net", "--allow-env", "--no-prompt", scriptPath],
     clearEnv: true,
     env: {
-      HOST: "127.0.0.1", PORT: String(proxyPort),
+      HOST: "127.0.0.1",
+      PORT: String(proxyPort),
       ANTHROPIC_BASE_URL: `${mock.baseUrl}/prefix`,
       ANTHROPIC_AUTH_TOKEN: PROXY_TOKEN,
     },
-    stdout: "piped", stderr: "piped",
+    stdout: "piped",
+    stderr: "piped",
   }).spawn();
   const proxy = new ProxyProcess(child);
   try {
     await waitForPort(proxyPort);
-    const res = await postMessages(`http://127.0.0.1:${proxyPort}`, messagesRequest("hello"));
+    const res = await postMessages(
+      `http://127.0.0.1:${proxyPort}`,
+      messagesRequest("hello"),
+    );
     assertEquals(res.status, 404);
     await res.text();
     assertStringIncludes(mock.recorded[0].url, "/prefix/v1/messages");
@@ -529,17 +686,23 @@ Deno.test("client disconnect aborts upstream and logs client_cancel", async () =
     const controller = new AbortController();
     const requestPromise = fetch(`${h.proxyUrl}/v1/messages`, {
       method: "POST",
-      headers: { "content-type": "application/json", "anthropic-version": "2023-06-01" },
+      headers: {
+        "content-type": "application/json",
+        "anthropic-version": "2023-06-01",
+      },
       body: JSON.stringify(messagesRequest("mock:hang")),
       signal: controller.signal,
     });
     // Give the proxy time to reach the (hanging) mock, then disconnect.
     await new Promise((r) => setTimeout(r, 400));
     controller.abort();
-    await requestPromise.catch(() => { /* expected abort */ });
+    await requestPromise.catch(() => {/* expected abort */});
 
     await h.proxy.waitForLogs(
-      (r) => r.some((x) => x.event === "response" && x.stream_end === "client_cancel"),
+      (r) =>
+        r.some((x) =>
+          x.event === "response" && x.stream_end === "client_cancel"
+        ),
       8000,
     );
     const resLog = h.proxy.logRecords.find(
@@ -621,7 +784,9 @@ const BASE_ENV: Record<string, string> = {
 };
 
 Deno.test("refuses to start when a required env var is missing", async () => {
-  for (const name of ["HOST", "PORT", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"]) {
+  for (
+    const name of ["HOST", "PORT", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"]
+  ) {
     const env = { ...BASE_ENV };
     delete env[name];
     const { code, stderr } = await runProxyExpectExit(env);
@@ -635,11 +800,17 @@ Deno.test("refuses to start with invalid PORT or base URL", async () => {
   assertEquals(badPort.code, 1);
   assertStringIncludes(badPort.stderr, "PORT");
 
-  const badUrl = await runProxyExpectExit({ ...BASE_ENV, ANTHROPIC_BASE_URL: "not a url" });
+  const badUrl = await runProxyExpectExit({
+    ...BASE_ENV,
+    ANTHROPIC_BASE_URL: "not a url",
+  });
   assertEquals(badUrl.code, 1);
   assertStringIncludes(badUrl.stderr, "ANTHROPIC_BASE_URL");
 
-  const ftpUrl = await runProxyExpectExit({ ...BASE_ENV, ANTHROPIC_BASE_URL: "ftp://example.com" });
+  const ftpUrl = await runProxyExpectExit({
+    ...BASE_ENV,
+    ANTHROPIC_BASE_URL: "ftp://example.com",
+  });
   assertEquals(ftpUrl.code, 1);
   assertStringIncludes(ftpUrl.stderr, "http");
 });

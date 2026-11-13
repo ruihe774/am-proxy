@@ -1,10 +1,17 @@
 {
+  "imports": {
+    "@std/assert": "jsr:@std/assert@^1"
+  },
   "tasks": {
     "test": "deno test --allow-net --allow-env --allow-run --allow-read am-proxy_test.ts",
     "test:watch": "deno test --watch --allow-net --allow-env --allow-run --allow-read am-proxy_test.ts",
     "mock": "deno run --allow-net --allow-env mock.ts",
     "proxy": "deno run --allow-net --allow-env am-proxy.ts",
     "launch": "./am-proxy.sh",
-    "check": "deno check am-proxy.ts am-proxy_test.ts mock.ts"
+    "check": "deno check am-proxy.ts am-proxy_test.ts mock.ts",
+    "lint": "deno lint",
+    "lint:fix": "deno lint --fix",
+    "fmt": "deno fmt",
+    "fmt:check": "deno fmt --check"
   }
 }
