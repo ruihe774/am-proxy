@@ -1,0 +1,10 @@
+{
+  "tasks": {
+    "test": "deno test --allow-net --allow-env --allow-run --allow-read am-proxy_test.ts",
+    "test:watch": "deno test --watch --allow-net --allow-env --allow-run --allow-read am-proxy_test.ts",
+    "mock": "deno run --allow-net --allow-env mock.ts",
+    "proxy": "deno run --allow-net --allow-env am-proxy.ts",
+    "launch": "./am-proxy.sh",
+    "check": "deno check am-proxy.ts am-proxy_test.ts mock.ts"
+  }
+}
