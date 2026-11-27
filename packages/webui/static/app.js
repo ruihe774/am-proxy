@@ -6,6 +6,7 @@
 const $view = document.getElementById("view");
 const $crumb = document.getElementById("crumb");
 const $live = document.getElementById("live");
+const $pricing = document.getElementById("pricing");
 
 const state = {
   /** @type {Map<string, any>} summaries by id */
@@ -22,6 +23,8 @@ const state = {
   kindFilter: "all",
   rawItem: false,
   rawSse: false,
+  /** @type {Record<string, Record<string, number>>} USD per 1M, by model ID */
+  pricing: {},
 };
 
 // ---------------------------------------------------------------- helpers
@@ -103,6 +106,174 @@ function speed(s) {
     ? s.duration_ms - s.ttfb_ms
     : s.duration_ms;
   return gen > 0 ? out / (gen / 1000) : undefined;
+}
+
+// --------------------------------------------------------------- pricing
+//
+// Prices are USD per 1M tokens, set by the user per model ID and kept only in
+// this browser's localStorage. Cost is computed here from the logged usage.
+
+const PRICING_KEY = "am-proxy:pricing";
+const PRICE_FIELDS = [
+  ["input", "Input"],
+  ["output", "Output"],
+  ["cacheRead", "Cache read"],
+  ["cacheWrite5m", "Cache write (5m)"],
+  ["cacheWrite1h", "Cache write (1h)"],
+];
+
+function loadPricing() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(PRICING_KEY) ?? "{}");
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+state.pricing = loadPricing();
+
+function savePricing() {
+  try {
+    localStorage.setItem(PRICING_KEY, JSON.stringify(state.pricing));
+  } catch (error) {
+    console.error("could not save pricing", error);
+  }
+}
+
+/** Cost in USD, or undefined when the model has no prices or no usage. */
+function usageCost(usage, price) {
+  if (!usage || !price) return undefined;
+  const num = (n) => (typeof n === "number" ? n : 0);
+  const rate = (key) => num(price[key]) / 1e6;
+  const created = usage.cache_creation;
+  // Without the per-TTL breakdown, treat all cache writes as 5m.
+  const write5m = created
+    ? num(created.ephemeral_5m_input_tokens)
+    : num(usage.cache_creation_input_tokens);
+  const write1h = created ? num(created.ephemeral_1h_input_tokens) : 0;
+  return num(usage.input_tokens) * rate("input") +
+    num(usage.output_tokens) * rate("output") +
+    num(usage.cache_read_input_tokens) * rate("cacheRead") +
+    write5m * rate("cacheWrite5m") +
+    write1h * rate("cacheWrite1h");
+}
+
+function fmtCost(cost) {
+  if (typeof cost !== "number") return "–";
+  return `$${cost.toFixed(cost >= 1 ? 2 : 4)}`;
+}
+
+const costOf = (model, usage) =>
+  model ? usageCost(usage, state.pricing[model]) : undefined;
+
+function openPricingDialog(initialModel) {
+  const known = new Set(Object.keys(state.pricing));
+  for (const s of state.entries.values()) if (s.model) known.add(s.model);
+
+  const dialog = h("dialog", { class: "pricing" });
+  const modelInput = h("input", {
+    type: "text",
+    list: "pricing-models",
+    placeholder: "Model ID",
+    spellcheck: "false",
+    autocomplete: "off",
+    value: initialModel ?? [...known][0] ?? "",
+  });
+  const fields = new Map(PRICE_FIELDS.map(([key]) => [
+    key,
+    h("input", {
+      type: "number",
+      min: "0",
+      step: "any",
+      inputmode: "decimal",
+      placeholder: "0",
+    }),
+  ]));
+  const removeButton = h("button", {
+    class: "btn",
+    type: "button",
+    onclick: () => {
+      delete state.pricing[modelInput.value.trim()];
+      savePricing();
+      refresh();
+      refreshView();
+    },
+  }, "Remove");
+  const saveButton = h("button", {
+    class: "btn primary",
+    type: "button",
+    onclick: () => {
+      const id = modelInput.value.trim();
+      if (!id) return;
+      const price = {};
+      for (const [key, input] of fields) {
+        const value = parseFloat(input.value);
+        if (Number.isFinite(value) && value >= 0) price[key] = value;
+      }
+      if (Object.keys(price).length) state.pricing[id] = price;
+      else delete state.pricing[id];
+      savePricing();
+      refresh();
+      refreshView();
+    },
+  }, "Save");
+
+  function refresh() {
+    const id = modelInput.value.trim();
+    const price = state.pricing[id];
+    for (const [key, input] of fields) input.value = price?.[key] ?? "";
+    removeButton.disabled = !price;
+    saveButton.disabled = !id;
+  }
+  modelInput.addEventListener("input", refresh);
+
+  dialog.append(
+    h("h2", {}, "Token pricing"),
+    h(
+      "p",
+      { class: "muted" },
+      "USD per 1M tokens, saved per model ID in this browser only. ",
+      "Blank fields count as $0.",
+    ),
+    h(
+      "datalist",
+      { id: "pricing-models" },
+      [...known].map((id) => h("option", { value: id })),
+    ),
+    h(
+      "div",
+      { class: "pricing-form" },
+      h("label", {}, h("span", {}, "Model"), modelInput),
+      PRICE_FIELDS.map(([key, label]) =>
+        h("label", {}, h("span", {}, `${label} / 1M`), fields.get(key))
+      ),
+    ),
+    h(
+      "div",
+      { class: "pricing-actions" },
+      removeButton,
+      h("span", { class: "spacer" }),
+      h("button", {
+        class: "btn",
+        type: "button",
+        onclick: () => dialog.close(),
+      }, "Close"),
+      saveButton,
+    ),
+  );
+  dialog.addEventListener("close", () => dialog.remove());
+  document.body.append(dialog);
+  refresh();
+  dialog.showModal();
+}
+
+/** Re-render the current view so costs reflect new prices. */
+function refreshView() {
+  if (currentRoute().view === "list") renderList();
+  else renderDetail();
 }
 
 async function copyText(text, button) {
@@ -278,6 +449,7 @@ const COLUMNS = [
   ["Input", "r"],
   ["Output", "r"],
   ["Cache hit", "r"],
+  ["Cost", "r"],
   ["Speed", "r"],
   ["TTFB", "r"],
   ["Duration", "r"],
@@ -359,6 +531,7 @@ function rowFor(s) {
       },
       typeof cacheRead === "number" && input ? pct(cacheRead, input) : "–",
     ),
+    h("td", { class: "r num" }, fmtCost(costOf(s.model, s.usage))),
     h(
       "td",
       { class: "r num" },
@@ -825,6 +998,9 @@ function overview(model) {
     ["Output tokens", fmtInt(usage.output_tokens)],
     usage.output_tokens_details?.thinking_tokens !== undefined
       ? ["Thinking tokens", fmtInt(usage.output_tokens_details.thinking_tokens)]
+      : null,
+    costOf(model.summary.model, usage) !== undefined
+      ? ["Cost", fmtCost(costOf(model.summary.model, usage))]
       : null,
     ["Max tokens", fmtInt(model.body?.max_tokens)],
     ["Stop reason", response?.stop_reason ?? model.summary.stop_reason ?? "–"],
@@ -1625,6 +1801,12 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
+$pricing.addEventListener("click", () => {
+  const open = currentRoute().view === "detail"
+    ? state.entries.get(state.detailId)?.model
+    : undefined;
+  openPricingDialog(open);
+});
 addEventListener("hashchange", route);
 setLive();
 route();

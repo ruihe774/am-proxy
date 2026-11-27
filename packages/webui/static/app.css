@@ -964,3 +964,54 @@ details.collapsible[open] > summary::after {
     border-top: 1px solid var(--border);
   }
 }
+
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.btn.primary:hover:not(:disabled) {
+  background: var(--accent);
+  filter: brightness(1.1);
+}
+
+dialog.pricing {
+  width: min(460px, calc(100vw - 32px));
+  padding: 16px 20px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+}
+
+dialog.pricing::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+
+dialog.pricing h2 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+dialog.pricing p {
+  margin: 0 0 12px;
+}
+
+.pricing-form {
+  display: grid;
+  gap: 10px;
+}
+
+.pricing-form label {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  align-items: center;
+  gap: 10px;
+}
+
+.pricing-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
