@@ -1,14 +1,15 @@
 {
-  "imports": {
-    "@std/assert": "jsr:@std/assert@^1"
-  },
+  "workspace": [
+    "./packages/proxy",
+    "./packages/webui"
+  ],
   "tasks": {
-    "test": "deno test --allow-net --allow-env --allow-run --allow-read --reporter tap am-proxy_test.ts",
-    "test:watch": "deno test --watch --allow-net --allow-env --allow-run --allow-read am-proxy_test.ts",
-    "mock": "deno run --allow-net --allow-env mock.ts",
-    "proxy": "deno run --allow-net --allow-env am-proxy.ts",
-    "launch": "./am-proxy.sh",
-    "check": "deno check am-proxy.ts am-proxy_test.ts mock.ts",
+    "test": "deno task --cwd packages/proxy test && deno task --cwd packages/webui test",
+    "check": "deno task --cwd packages/proxy check && deno task --cwd packages/webui check",
+    "proxy": "deno task --cwd packages/proxy proxy",
+    "launch": "./packages/proxy/am-proxy.sh",
+    "mock": "deno task --cwd packages/proxy mock",
+    "webui": "./packages/webui/am-proxy-webui.sh",
     "lint": "deno lint --compact",
     "lint:fix": "deno lint --fix",
     "fmt": "deno fmt",
